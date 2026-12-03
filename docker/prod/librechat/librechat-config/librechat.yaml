@@ -140,19 +140,51 @@ endpoints:
         # LibreChat drops url_citation annotations; the CPA appends the cited
         # links as a "Sources:" line instead (Instagram bot turns it into links).
         X-Sources-Line: cited
+        # The model list is fetched from the CPA, which reads it from duck.ai.
+        # This header limits it to models the CPA serves: duck.ai's free tier,
+        # without the duck- duplicates or the paid models it refuses.
+        X-Models-List: available
       apiKey: '${IG_DUCK_LUNA_API_KEY}'
       baseURL: '${IG_DUCK_LUNA_URL}'
+      # LibreChat re-reads the list on each models request, so models duck.ai
+      # adds or retires show up without a config change. The default is used
+      # only when the fetch fails; the Instagram Luna agent needs gpt-6-luna.
       models:
-        fetch: false
+        fetch: true
         default:
           - 'gpt-6-luna'
       titleConvo: false
-      modelDisplayLabel: 'Duck.ai GPT-6 Luna'
+      modelDisplayLabel: 'Duck.ai'
+      # Models without reasoning or tools get these dropped by the CPA.
       addParams:
         reasoning_effort: 'low'
         web_search: true
+      # LibreChat takes context sizes from the fetched list only for OpenRouter
+      # and Helicone, so they stay here. 8192 for all: duck.ai caps a message at
+      # ~19,500 characters whatever the model. A model duck.ai adds later gets
+      # LibreChat's built-in size for its name until it is listed here.
       tokenConfig:
         'gpt-6-luna':
+          prompt: 0
+          completion: 0
+          context: 8192
+        'claude-haiku-5-5':
+          prompt: 0
+          completion: 0
+          context: 8192
+        'mistral-small-2603':
+          prompt: 0
+          completion: 0
+          context: 8192
+        'tinfoil/gpt-oss-120b':
+          prompt: 0
+          completion: 0
+          context: 8192
+        'tinfoil/gemma4-31b':
+          prompt: 0
+          completion: 0
+          context: 8192
+        'gpt-5.4-mini':
           prompt: 0
           completion: 0
           context: 8192
