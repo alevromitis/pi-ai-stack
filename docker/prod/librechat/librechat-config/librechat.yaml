@@ -137,6 +137,9 @@ endpoints:
     - name: 'Duck.ai'
       headers:
         X-Conversation-Mode: stateless
+        # LibreChat drops url_citation annotations; the CPA appends the cited
+        # links as a "Sources:" line instead (Instagram bot turns it into links).
+        X-Sources-Line: cited
       apiKey: '${IG_DUCK_LUNA_API_KEY}'
       baseURL: '${IG_DUCK_LUNA_URL}'
       models:
