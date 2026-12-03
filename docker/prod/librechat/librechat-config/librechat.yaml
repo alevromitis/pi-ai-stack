@@ -128,6 +128,25 @@ endpoints:
           completion: 0
           context: 19456
 
+    - name: 'Duck.ai'
+      headers:
+        X-Conversation-Mode: stateless
+      apiKey: '${IG_DUCK_LUNA_API_KEY}'
+      baseURL: '${IG_DUCK_LUNA_URL}'
+      models:
+        fetch: false
+        default:
+          - 'gpt-6-luna'
+      titleConvo: false
+      modelDisplayLabel: 'Duck.ai GPT-6 Luna'
+      addParams:
+        reasoning_effort: 'low'
+        web_search: true
+      tokenConfig:
+        'gpt-6-luna':
+          prompt: 0
+          completion: 0
+          context: 8192
 # Web search for agents/chat. LibreChat's built-in webSearch can't be used:
 # v0.8.7 (and v0.8.8) refuse to enable it without a scraper (Firecrawl, Serper
 # or Tavily) - external APIs, or a multi-container Firecrawl too heavy for the
@@ -141,6 +160,7 @@ mcpServers:
     description: 'Your personal Instagram inbox and media; replies are sent without approval prompts.'
     headers:
       Authorization: 'Bearer ${INSTAGRAM_PERSONAL_API_KEY}'
+    requiresOAuth: false
     # Individual private API requests are paced; a bounded read may paginate.
     timeout: 180000
   # Shell, filesystem and calendar-add are commented out, with their
@@ -392,8 +412,8 @@ memory:
   # message asks to remember or forget something. Opt-in in v0.8.7.
   agent:
     enabled: true
-    provider: 'LiteRT-LM'
-    model: 'gemma4-e2b'
+    provider: 'Duck.ai'
+    model: 'gpt-6-luna'
   # What the agent sees: the request plus the exchange before it, so
   # "remember that" can refer to the previous reply. Capped (default 12000)
   # so a long reply can't cost minutes of prefill.

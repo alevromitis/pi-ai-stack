@@ -67,6 +67,10 @@ services:
       # .env is auto-loaded for interpolation in ports:/volumes (env_file doesn't).
       - .env
       - .env.librechat
+      - path: ../instagram-personal/.env.instagram-luna
+        required: true
+      - path: ../instagram-personal/.env.instagram-preview
+        required: false
     ports:
       - "${APP_PORT:-3080}:${APP_CONTAINER_PORT:-3080}"
     depends_on:
@@ -252,7 +256,7 @@ services:
       - ${LIBRECHAT_VECTORDB_DATA_DIR:?set LIBRECHAT_VECTORDB_DATA_DIR in .env}:/var/lib/postgresql/data
     tmpfs:
       - /tmp
-      - /var/run/postgresql
+      - /var/run/postgresql:uid=1000,gid=1000,mode=3775
 
   rag_api:
     # digest for v0.9.0:
