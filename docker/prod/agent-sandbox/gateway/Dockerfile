@@ -14,7 +14,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 COPY requirements.txt /tmp/requirements.txt
 RUN pip install --no-cache-dir -r /tmp/requirements.txt && rm /tmp/requirements.txt
 
-COPY gateway.py /app/
+COPY gateway.py export_reader.py publisher.py /app/
 WORKDIR /app
 USER 1000:1000
 CMD ["python", "gateway.py"]

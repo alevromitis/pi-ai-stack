@@ -27,7 +27,8 @@ librechat-1 ──agent-sandbox-internal──► agent-sandbox-gateway-1:8000/m
 
 | Container | What | Network |
 |---|---|---|
-| `agent-sandbox-gateway-1` | MCP server (`gateway/gateway.py`, MCP SDK 2.3, stateless Streamable HTTP): tools `run`, `run_code`, `write_file`, `reset`; creates, stops, starts again and removes the sandboxes | `agent-sandbox-internal`, `agent-sandbox-docker` |
+| `agent-sandbox-gateway-1` | MCP server (`gateway/gateway.py`, MCP SDK 2.3, stateless Streamable HTTP): tools `run`, `run_code`, `write_file`, `export_file`, `reset`; creates, stops, starts again and removes the sandboxes | `agent-sandbox-internal`, `agent-sandbox-docker`, `agent-sandbox-export` |
+| `agent-sandbox-publisher-1` | Publishes Instagram exports and expires their File Browser shares | `agent-sandbox-export`, `filebrowser-external` |
 | `agent-sandbox-docker-proxy-1` | [linuxserver/socket-proxy](https://github.com/linuxserver/docker-socket-proxy): the Docker API, containers and exec only | `agent-sandbox-docker` |
 | `agent-sandbox-image-1` | builds `agent-sandbox:local` (`sandbox/Dockerfile`), then exits | `agent-sandbox-egress` |
 | `agent-sandbox-<chat>-<hex>` | the sandbox; made by the gateway, not a Compose service (labels `agent-sandbox.managed=1`, `agent-sandbox.conversation`) | `agent-sandbox-egress` (external: `make up` creates it, `make down` leaves it) |
@@ -87,17 +88,39 @@ its name (`getNetworkID` in moby's `daemon/container_operations.go`): had
 with "network … not found". To throw them all away: `docker rm $(docker ps
 -aq --filter label=agent-sandbox.managed=1 --filter status=exited)`.
 
-**Limits**, all in `.env`:
+**Production limits**, configured in `.env`:
 
-| | Default | How |
-|---|---|---|
-| Memory | `SANDBOX_MEMORY` 256m of RAM, `SANDBOX_MEMORY_SWAP` 1g in all | cgroup `memory.max` 256 MiB and `memory.swap.max` 768 MiB: past 256 MiB the kernel pages the sandbox out to `/var/swap` (8 GiB file on disk, not zram), so it leaves RAM to LiteRT-LM. `/dev/shm` (64m) counts too. Past 1 GiB an OOM kills the biggest process; `run` reports exit 137 as "most likely the memory limit" |
-| CPU | `SANDBOX_CPUS` 1 core, weight `SANDBOX_CPU_SHARES` 256 | `NanoCpus`; the low weight (default 1024) lets LiteRT-LM win when both want the CPU |
-| Processes | `SANDBOX_PIDS` 512, `nofile` 8192 | pids cgroup, ulimit |
-| Disk | `SANDBOX_DISK_LIMIT` 4g | Docker can't cap overlay2 on ext4, so the gateway measures `SizeRw` every 30 s and removes the sandbox past it. `SANDBOX_DISK_DEVICE` + `SANDBOX_DISK_WRITE_BPS` (50m) can throttle writes to bound the overshoot |
-| Count | `SANDBOX_MAX_ACTIVE` 1 | the gateway |
-| Per command | `SANDBOX_DEFAULT_TIMEOUT` and `SANDBOX_MAX_TIMEOUT` 300 s, `SANDBOX_OUTPUT_LIMIT` 8000 chars | `timeout --kill-after=5` inside, a read deadline in the gateway; head + tail of long output |
-| Network | none | plain Docker bridge + NAT, by choice: no rules on the host (see the threat model) |
+| Resource | Production value |
+|---|---|
+| Memory | 1 GiB RAM, 3 GiB including swap, 64 MiB shared memory |
+| CPU | 2 cores of CPU time, CPU shares 256 |
+| Processes | 1024 |
+| Writable layer | 8 GiB, periodically measured |
+| Active sandboxes | 3 |
+| Command limits | 900 seconds, 8000-character output budget |
+| Idle stop / maximum running duration | 60 minutes / 8 hours |
+| Retained sandboxes | 14 days, up to 50 containers and 10 GiB |
+| Network | Docker bridge with NAT |
+
+**Instagram exports.** The private Qwen route can publish a file under
+`/work/exports` with `export_file`. One file is shared directly and two or more
+are bundled into one ZIP. The gateway streams bytes over Docker exec
+to the publisher on an internal Docker network. The publisher runs as
+`33:33` and is the only sandbox-stack service with a writable host bind
+for `/mnt/shared/insta-out`. It authenticates to File Browser over
+`filebrowser-external` using `.env.publisher` and creates 24-hour shares.
+The manifests in the output directory allow retries to reuse shares and
+cleanup to survive restarts.
+
+Before deploying the stack on a fresh host, create the output directory
+owned by `33:33` with mode `0750`. Provision the File Browser account
+`instagram-export` with scope `/shared/insta-out` and only share and download
+permissions. Store its credentials in `.env.publisher` and
+`.env.publisher.sops`. The File Browser stack owns `filebrowser-external`
+and must be up for publication. The image builds with Pandoc, WeasyPrint,
+office-format Python libraries, and Greek-capable fonts. Kept sandboxes
+continue on their original image. Eligible Instagram turns receive a new
+conversation ID and use the rebuilt image.
 
 The default is the cap because the model rarely passes `timeout`, and at
 the old 60 s default `apt-get install default-jre` was killed mid-install
@@ -123,7 +146,7 @@ waiting at its timeout + 15 s, and say so.
 
 **Tools** (~1.2k characters of schema in all):
 
-* `run(command, timeout=300)`: `bash -c` in `/work`. Returns stdout and
+* `run(command, timeout=900)`: `bash -c` in `/work`. Returns stdout and
   stderr interleaved, with ANSI colours and `\r` redraws stripped, then the
   exit code and duration. gemma4-e2b acts on what a result says, not on
   the tool description (tested 2026-10-10), so results carry the help: a

@@ -198,6 +198,19 @@ RUN mkdir -p /tmp/warm && cd /tmp/warm \
 RUN h=$(find /usr/include -path '*/bits/stdc++.h' | head -n 1) \
     && g++ -O2 -std=c++20 -x c++-header -o "$h.gch" "$h"
 
+# Export generators and Greek-capable fonts, kept in a separate image layer.
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        fontconfig fonts-dejavu-core fonts-liberation fonts-noto-core \
+        pandoc poppler-utils qpdf weasyprint \
+        python3-defusedxml python3-docx python3-matplotlib python3-openpyxl \
+        python3-pil python3-reportlab python3-typing-extensions python3-xlsxwriter python3-yaml \
+    && rm -rf /var/lib/apt/lists/*
+
+# Trixie has no python3-pptx package. Its Python-only wheel uses Debian's libraries.
+RUN printf '%s\n' 'python-pptx==1.0.2 --hash=sha256:160838e0b8565a8b1f67947675886e9fea18aa5e795db7ae531606d68e785cba' > /tmp/export-requirements.txt \
+    && python3 -m pip install --no-cache-dir --no-deps --only-binary=:all: --require-hashes -r /tmp/export-requirements.txt \
+    && rm /tmp/export-requirements.txt
+
 WORKDIR /work
 # PID 1 only keeps the container up; commands arrive by `docker exec`.
 CMD ["sleep", "infinity"]

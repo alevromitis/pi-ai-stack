@@ -59,11 +59,16 @@ services:
         condition: service_started
       sandbox-image:
         condition: service_completed_successfully
+    env_file:
+      - path: ../instagram-personal/.env.instagram-preview
+        required: false
     environment:
+      SANDBOX_PREVIEW_URL: http://instagram-preview-writer-1:8080
       DOCKER_HOST: tcp://agent-sandbox-docker-proxy-1:2375
       # Exact Host header LibreChat sends (DNS-rebinding allowlist).
       MCP_ALLOWED_HOSTS: agent-sandbox-gateway-1:8000
       SANDBOX_IMAGE: agent-sandbox:local
+      SANDBOX_PUBLISHER_URL: http://publisher:8080
       SANDBOX_NETWORK: agent-sandbox-egress
       # Per-sandbox limits and lifecycle, all from .env (see .env.example).
       SANDBOX_MEMORY: ${SANDBOX_MEMORY:?set SANDBOX_MEMORY in .env}
@@ -101,6 +106,38 @@ services:
     networks:
       - internal
       - docker
+      - export
+      - instagram-preview
+
+  publisher:
+    <<: *hardened
+    image: agent-sandbox-gateway:local
+    container_name: agent-sandbox-publisher-1
+    command: ["python", "publisher.py"]
+    user: "33:33"
+    cap_drop:
+      - ALL
+    read_only: true
+    env_file:
+      - path: .env.publisher
+        required: false
+    environment:
+      PUBLISHER_BIND: 10.89.33.3
+      FILEBROWSER_INTERNAL_URL: http://filebrowser-tailscale-1:80
+      FILEBROWSER_PUBLIC_URL: https://filebrowser.<tailnet>.ts.net
+    volumes:
+      - type: bind
+        source: /mnt/shared/insta-out
+        target: /exports
+        bind:
+          create_host_path: false
+    mem_limit: 128m
+    cpus: 0.5
+    pids_limit: 64
+    networks:
+      export:
+        ipv4_address: 10.89.33.3
+      filebrowser:
 
   docker-proxy:
     <<: *hardened
@@ -151,6 +188,22 @@ services:
       - egress
 
 networks:
+  instagram-preview:
+    name: instagram-preview-private
+    internal: true
+    ipam:
+      config:
+        - subnet: 10.89.34.0/24
+  filebrowser:
+    name: filebrowser-external
+    external: true
+  export:
+    name: agent-sandbox-export
+    driver: bridge
+    internal: true
+    ipam:
+      config:
+        - subnet: 10.89.33.0/24
   internal:
     name: agent-sandbox-internal
     driver: bridge

@@ -27,6 +27,7 @@ built below from the environment.
 import asyncio
 import contextlib
 import functools
+import hmac
 import json
 import logging
 import os
@@ -39,7 +40,11 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
 
+from pathlib import Path
+from urllib.parse import quote
+
 import aiodocker
+import aiohttp
 import uvicorn
 from aiodocker.containers import DockerContainer
 from mcp.server.mcpserver import Context, MCPServer
@@ -48,7 +53,10 @@ from mcp.server.transport_security import TransportSecuritySettings
 from mcp.types import ToolAnnotations
 from starlette.applications import Starlette
 from starlette.requests import Request
-from starlette.responses import PlainTextResponse
+from starlette.responses import JSONResponse, PlainTextResponse
+
+from export_reader import BUNDLE_LIMIT, LIMIT as EXPORT_LIMIT, MAX_FILES, archive_entries
+from export_reader import parts as export_parts
 from starlette.routing import Mount, Route
 
 log = logging.getLogger("sandbox-gateway")
@@ -1351,6 +1359,202 @@ async def write_file(path: str, content: str, ctx: Context) -> str:
     return "\n".join(part for part in (note, f"Wrote {human(size)} to {result.output}.", checked) if part)
 
 
+_EXPORT_CONVERSATION = re.compile(r"igout_[A-Za-z0-9_-]{20,32}")
+_PUBLISHER = os.environ.get("SANDBOX_PUBLISHER_URL", "")
+_EXPORT_READER = Path(__file__).with_name("export_reader.py").read_text()
+_export_slot = asyncio.Lock()
+_PREVIEW_PUBLISHER = os.environ.get("SANDBOX_PREVIEW_URL", "")
+_PREVIEW_TOKEN = os.environ.get("IG_PREVIEW_TOKEN", "")
+_PREVIEW_LIMIT = 8 * 1024 ** 2 + 128 * 1024
+_PREVIEW_TTL = 30 * 60
+_preview_slot = asyncio.Lock()
+
+
+@dataclass
+class PreviewGrant:
+    user: str
+    deadline: float
+    attempted: bool = False
+
+
+_preview_grants: dict[str, PreviewGrant] = {}
+
+
+async def preview_turn(request: Request) -> JSONResponse:
+    conversation = request.path_params["conversation"]
+    user = request.headers.get("x-preview-user", "")
+    if (not _PREVIEW_PUBLISHER or not _PREVIEW_TOKEN
+            or not _EXPORT_CONVERSATION.fullmatch(conversation)
+            or not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", user)
+            or not hmac.compare_digest(request.headers.get("authorization", "").encode(),
+                                       f"Bearer {_PREVIEW_TOKEN}".encode())):
+        return JSONResponse({}, status_code=404)
+    now = time.monotonic()
+    for turn, grant in list(_preview_grants.items()):
+        if grant.deadline <= now:
+            del _preview_grants[turn]
+    grant = _preview_grants.get(conversation)
+    if request.method == "POST":
+        if grant or len(_preview_grants) >= 64:
+            return JSONResponse({}, status_code=409)
+        _preview_grants[conversation] = PreviewGrant(user, now + _PREVIEW_TTL)
+        return JSONResponse({})
+    if not grant or grant.user != user:
+        return JSONResponse({}, status_code=404)
+    del _preview_grants[conversation]
+    if not grant.attempted:
+        return JSONResponse({"attempted": False, "previews": []})
+    try:
+        async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=3)) as session:
+            async with session.get(
+                f"{_PREVIEW_PUBLISHER}/previews/{conversation}", allow_redirects=False,
+                headers={"Authorization": f"Bearer {_PREVIEW_TOKEN}"},
+            ) as response:
+                response.raise_for_status()
+                return JSONResponse({"attempted": True, "previews": await response.json()})
+    except (aiohttp.ClientError, TimeoutError):
+        return JSONResponse({}, status_code=503)
+
+
+@tool()
+async def publish_preview(ctx: Context, paths: list[str]) -> str:
+    """Publish a static browser app for 24 hours. Pass the full paths of index.html
+    and every relative asset directly under /work/exports. Use at most 64 files
+    and 8 MiB total. Only available in authorized Instagram turns."""
+    conversation, user = caller(ctx)
+    grant = _preview_grants.get(conversation)
+    if not grant or grant.user != user or grant.deadline <= time.monotonic():
+        raise ToolError("Web preview publication is unavailable in this turn.")
+    grant.attempted = True
+    try:
+        if not 1 <= len(paths) <= 64 or any(len(path) > 526 for path in paths):
+            raise ValueError
+        entries = archive_entries(paths)
+        if not any(name == "index.html" for name, _ in entries):
+            raise ValueError
+    except ValueError as exc:
+        raise ToolError("Provide unique paths under /work/exports, including /work/exports/index.html.") from exc
+    if _preview_slot.locked():
+        raise ToolError("Another preview is being published. Retry shortly.")
+    async with _preview_slot:
+        box, _ = await sandboxes.get(conversation, user)
+        try:
+            async with asyncio.timeout(55):
+                exe = await box.container.exec(
+                    cmd=["/usr/bin/timeout", "--kill-after=2", "45", "/usr/bin/python3",
+                         "-I", "-c", _EXPORT_READER, "--preview", *paths],
+                    stdout=True, stderr=False, workdir="/",
+                )
+                payload = bytearray()
+                async with exe.start(detach=False) as stream:
+                    while (message := await stream.read_out()) is not None:
+                        if len(payload) + len(message.data) > _PREVIEW_LIMIT:
+                            raise ValueError
+                        payload.extend(message.data)
+                    info = await exe.inspect()
+                    if info.get("Running") or info.get("ExitCode") != 0 or not payload:
+                        raise ValueError
+                if _preview_grants.get(conversation) is not grant or grant.deadline <= time.monotonic():
+                    raise ToolError("Authorization for this preview ended.")
+                async with aiohttp.ClientSession() as session:
+                    async with session.post(
+                        f"{_PREVIEW_PUBLISHER}/previews/{conversation}", data=bytes(payload),
+                        headers={"Authorization": f"Bearer {_PREVIEW_TOKEN}"},
+                        allow_redirects=False,
+                    ) as response:
+                        if response.status == 507:
+                            raise ToolError("The preview storage quota was reached.")
+                        if response.status == 409:
+                            raise ToolError("This turn already has a preview.")
+                        if response.status == 400:
+                            raise ValueError
+                        if response.status != 200:
+                            raise ToolError("The publisher could not confirm the preview.")
+                        return json.dumps(await response.json())
+        except (aiohttp.ClientError, TimeoutError, ValueError) as exc:
+            raise ToolError(
+                "Preview publication failed. Use stable regular files under /work/exports "
+                "with simple relative paths, supported web asset types and at most 8 MiB total."
+            ) from exc
+        finally:
+            box.used = time.monotonic()
+
+
+@tool()
+async def export_file(ctx: Context, paths: list[str] | None = None, path: str | None = None) -> str:
+    """Publish all requested files from /work/exports in ONE call. Pass paths as a list: one file downloads directly and two or more download as one ZIP. Links are passwordless for 24 hours. Limits: 50 MiB per file and 100 MiB per turn. The legacy path argument accepts one file."""
+    conversation, user = caller(ctx)
+    if not _PUBLISHER or not _EXPORT_CONVERSATION.fullmatch(conversation):
+        raise ToolError("File export is available in eligible Instagram requests.")
+    try:
+        if (paths is None) == (path is None):
+            raise ValueError("Provide paths, or path for one file")
+        sources = paths if paths is not None else [path]
+        if not 1 <= len(sources) <= MAX_FILES:
+            raise ValueError("Select between 1 and 100 files")
+        for source in sources:
+            basename = export_parts(source)[-1]
+            if "\x00" in source or len(source.encode()) > 4096 or len(basename.encode()) > 200:
+                raise ValueError("Export path is too long or contains an invalid character")
+        if sum(len(source.encode()) for source in sources) > 48 * 1024:
+            raise ValueError("Combined export paths are too long")
+        bundle = len(sources) > 1
+        if bundle:
+            archive_entries(sources)
+        filename = "files.zip" if bundle else basename
+        limit = BUNDLE_LIMIT if bundle else EXPORT_LIMIT
+    except ValueError as exc:
+        raise ToolError(str(exc)) from exc
+
+    if _export_slot.locked():
+        raise ToolError("Another export is in progress. Retry shortly.")
+    async with _export_slot:
+        box, _ = await sandboxes.get(conversation, user)
+        try:
+            async with asyncio.timeout(80):
+                exe = await box.container.exec(
+                    cmd=["/usr/bin/timeout", "--kill-after=2", "45", "/usr/bin/python3",
+                         "-I", "-c", _EXPORT_READER, *sources],
+                    stdout=True, stderr=False, workdir="/",
+                )
+                valid_transfer = False
+                async with exe.start(detach=False) as stream:
+                    async def chunks():
+                        nonlocal valid_transfer
+                        count = 0
+                        while (message := await stream.read_out()) is not None:
+                            count += len(message.data)
+                            if count > limit:
+                                raise ValueError("Export exceeded the file size limit")
+                            yield message.data
+                        info = await exe.inspect()
+                        if info.get("Running") or info.get("ExitCode") != 0 or not count:
+                            raise ValueError("Export source was unavailable or changed during transfer")
+                        valid_transfer = True
+
+                    async with aiohttp.ClientSession() as session:
+                        async with session.post(
+                            f"{_PUBLISHER}/exports/{conversation}", data=chunks(),
+                            headers={"X-Export-Name": quote(filename, safe=""),
+                                     "X-Export-Bundle": "1" if bundle else "0"},
+                            allow_redirects=False,
+                        ) as response:
+                            if response.status == 507:
+                                raise ToolError("The export storage quota was reached.")
+                            if response.status == 503:
+                                raise ToolError("The publisher is busy. Retry shortly.")
+                            if response.status != 200 or not valid_transfer:
+                                raise ToolError("The publisher could not confirm this export.")
+                            return json.dumps(await response.json(), ensure_ascii=False)
+        except (aiohttp.ClientError, TimeoutError, ValueError) as exc:
+            raise ToolError(
+                "Export failed. Use stable, non-empty regular files under /work/exports "
+                "without symlinks. Each file is limited to 50 MiB and the download to 100 MiB."
+            ) from exc
+        finally:
+            box.used = time.monotonic()
+
+
 @tool(destructive=True)
 async def reset(ctx: Context) -> str:
     """Throw this chat's sandbox away; the next command starts a fresh one."""
@@ -1393,8 +1597,22 @@ def main() -> None:
     async def healthz(_request: Request) -> PlainTextResponse:
         return PlainTextResponse("ok")
 
+    async def exports(request: Request) -> JSONResponse:
+        conversation = request.path_params["conversation"]
+        if not _PUBLISHER or not _EXPORT_CONVERSATION.fullmatch(conversation):
+            return JSONResponse([], status_code=404)
+        try:
+            async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=3)) as session:
+                async with session.get(f"{_PUBLISHER}/exports/{conversation}") as response:
+                    response.raise_for_status()
+                    return JSONResponse(await response.json())
+        except (aiohttp.ClientError, TimeoutError):
+            return JSONResponse([], status_code=503)
+
     uvicorn.run(
-        Starlette(routes=[Route("/healthz", healthz), Mount("/", app=app)], lifespan=lifespan),
+        Starlette(routes=[Route("/healthz", healthz), Route("/exports/{conversation}", exports),
+                          Route("/preview-turns/{conversation}", preview_turn, methods=["POST", "DELETE"]),
+                          Mount("/", app=app)], lifespan=lifespan),
         host="0.0.0.0",
         port=env_int("MCP_PORT", 8000),
         log_level="warning",
