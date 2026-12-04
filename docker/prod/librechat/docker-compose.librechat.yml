@@ -2,7 +2,7 @@ name: librechat
 
 # Topology
 # --------
-#   librechat    web UI + API on ${APP_PORT}:${APP_CONTAINER_PORT}, eight networks:
+#   librechat    web UI + API on ${APP_PORT}:${APP_CONTAINER_PORT}, nine networks:
 #                  external  default route, published-port address (see `priority`)
 #                  internal  mongodb + meilisearch, no off-host route
 #                  litert    litert-lm-external (owned by litert-lm stack)
@@ -14,7 +14,9 @@ name: librechat
 #                            stack): the per-chat Debian sandbox gateway
 #                  knowledge knowledge-internal (owned by knowledge stack)
 #                  duckai-cpa duckai-cpa-internal (owned by duckai-cpa
-#                            stack): the Duck.ai gateway, Tor-only egress
+#                            stack): production Duck.ai gateway, Tor-only egress
+#                  duckai-cpa-haiku duckai-cpa-haiku-internal (owned by the
+#                            Haiku stack): private pooled Haiku endpoint
 #   mongodb      conversation/user store, `internal` only, --noauth, unreachable off-host
 #   meilisearch  conversation search index, `internal` only
 #   rag_api      file search: chunks and embeds uploads, `internal` + `litert`
@@ -70,6 +72,8 @@ services:
       # .env is auto-loaded for interpolation in ports:/volumes (env_file doesn't).
       - .env
       - .env.librechat
+      - path: ../duckai-cpa-haiku/.env.duckai-cpa-haiku-client
+        required: true
       - path: ../instagram-personal/.env.instagram-luna
         required: true
       - path: ../instagram-personal/.env.instagram-preview
@@ -120,8 +124,11 @@ services:
       # Knowledge stack's internal network, where knowledge-bridge-1 listens.
       knowledge:
         priority: 1
-      # duckai-cpa-1:8787 (Duck.ai endpoint, IG_DUCK_LUNA_URL).
+      # duckai-cpa-1:8787 (production Duck.ai endpoint, Instagram bot).
       duckai-cpa:
+        priority: 1
+      # Pool-only client network; Haiku gateway containers cannot reach LibreChat.
+      duckai-cpa-haiku:
         priority: 1
 #    dns:
 #      - ""
@@ -366,4 +373,7 @@ networks:
   # the Duck.ai gateway, whose only egress is Tor.
   duckai-cpa:
     name: duckai-cpa-internal
+    external: true
+  duckai-cpa-haiku:
+    name: duckai-cpa-haiku-clients
     external: true

@@ -184,6 +184,33 @@ LibreChat's SSRF validator applies to *user-provided* base URLs only
 (`baseURL: 'user_provided'`). This endpoint is admin-configured, so the
 private address needs no `allowedAddresses` exemption.
 
+## Duck.ai Haiku pool
+
+`librechat-config/librechat.yaml` exposes a `Duck.ai Haiku` custom endpoint
+for `claude-haiku-5-5`. It uses LibreChat's documented OpenAI-compatible
+custom endpoint fields (`name`, `apiKey`, `baseURL`, and a non-empty fixed
+model list; see the [Custom Endpoints guide](https://www.librechat.ai/docs/quick_start/custom_endpoints)).
+The endpoint points to `http://duckai-cpa-haiku-pool-1:8787/v1` on the
+external, internal-only Docker network `duckai-cpa-haiku-clients`. Bring up
+the Haiku stack first so it creates the pool and this network. The pool also
+joins the Haiku backend network; LibreChat and the agent gateways do not
+share a network. This follows Docker's [Compose networking guidance](https://docs.docker.com/compose/how-tos/networking/): only the pool joins both networks.
+
+Compose adds `../duckai-cpa-haiku/.env.duckai-cpa-haiku-client` to the
+LibreChat API container so the API key remains in the existing mode-600
+secret file rather than in YAML. This key also authenticates the tailnet
+pool on port 8788 and grants access to each currently active Haiku agent.
+The pool checks gateway health and replaces the client key with that
+agent's private key. Agent 1 is its first backend; added agents join when
+`haiku-agents.sh up N` refreshes the pool. Compose starts the pool only
+after agent 1 is healthy and waits for pool health before starting the
+port-8788 front, following [Compose startup-order guidance](https://docs.docker.com/compose/how-tos/startup-order).
+
+The endpoint sets `X-Conversation-Mode: stateless`, disables title
+completions to avoid extra upstream calls, and lists only
+`claude-haiku-5-5`. The existing `Duck.ai` endpoint and Instagram bot
+continue to use production's separate `duckai-cpa-internal` network.
+
 ## Web search (SearXNG via MCP)
 
 `settings.yml` on `rpi` (host-only) keeps only DuckDuckGo and Wikipedia
