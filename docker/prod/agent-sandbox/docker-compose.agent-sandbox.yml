@@ -16,11 +16,6 @@ name: agent-sandbox
 #             (`make up` creates it), so `make down` leaves it: a kept
 #             sandbox can start only on the network it was created on
 #             (Docker holds the network's id, not its name).
-#   tor       instagram-sandbox-tor (owned by instagram-personal; internal,
-#             isolated). Sandboxes of the Instagram bot's igout_ runs
-#             instead of egress: their one way out is instagram-tor-proxy-1
-#             (HTTP proxy, everything over Tor), set as HTTP(S)_PROXY /
-#             ALL_PROXY inside them. No route, no external DNS otherwise.
 #
 #   gateway       :8000  MCP tools run / run_code / write_file / reset; starts,
 #                        execs into, stops and removes the sandboxes through
@@ -75,10 +70,6 @@ services:
       SANDBOX_IMAGE: agent-sandbox:local
       SANDBOX_PUBLISHER_URL: http://publisher:8080
       SANDBOX_NETWORK: agent-sandbox-egress
-      # Instagram bot runs: Tor only (see the topology above).
-      SANDBOX_TOR_PREFIXES: igout_
-      SANDBOX_TOR_NETWORK: instagram-sandbox-tor
-      SANDBOX_TOR_PROXY: http://10.89.67.2:8118
       # Per-sandbox limits and lifecycle, all from .env (see .env.example).
       SANDBOX_MEMORY: ${SANDBOX_MEMORY:?set SANDBOX_MEMORY in .env}
       SANDBOX_MEMORY_SWAP: ${SANDBOX_MEMORY_SWAP:?set SANDBOX_MEMORY_SWAP in .env}

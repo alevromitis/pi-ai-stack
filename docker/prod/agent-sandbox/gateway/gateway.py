@@ -91,14 +91,6 @@ def env_size(name: str, default: str) -> int:
 
 IMAGE = env("SANDBOX_IMAGE", "agent-sandbox:local")
 NETWORK = env("SANDBOX_NETWORK", "agent-sandbox-egress")
-# Conversations with these prefixes (the Instagram bot's igout_ runs, set by
-# instagram-personal's routing patch) get sandboxes on SANDBOX_TOR_NETWORK
-# instead: an internal network whose only way out is the HTTP proxy
-# SANDBOX_TOR_PROXY, which sends everything over Tor. Unset network or proxy
-# = such conversations get no sandbox at all, never the egress network.
-TOR_PREFIXES = tuple(p for p in os.environ.get("SANDBOX_TOR_PREFIXES", "igout_").split(",") if p)
-TOR_NETWORK = os.environ.get("SANDBOX_TOR_NETWORK", "")
-TOR_PROXY = os.environ.get("SANDBOX_TOR_PROXY", "")
 # RAM, and RAM + swap: the difference is what the kernel may page out.
 MEMORY = env_size("SANDBOX_MEMORY", "256m")
 MEMORY_SWAP = max(env_size("SANDBOX_MEMORY_SWAP", "1g"), MEMORY)
@@ -164,27 +156,13 @@ NEW_NOTE = (
 )
 
 
-def tor_only(conversation: str) -> bool:
-    return bool(TOR_PREFIXES) and conversation.startswith(TOR_PREFIXES)
-
-
-def sandbox_network(conversation: str) -> str:
-    if not tor_only(conversation):
-        return NETWORK
-    if not (TOR_NETWORK and TOR_PROXY):
-        raise ToolError("No sandbox is available for this chat. (Admin: SANDBOX_TOR_NETWORK and SANDBOX_TOR_PROXY are not set.)")
-    return TOR_NETWORK
-
-
 def sandbox_config(conversation: str, user: str) -> dict[str, Any]:
     """The one container spec every sandbox gets. Root inside, Docker's
     default capabilities and seccomp profile minus a few, no mounts, no
-    socket, no credentials; limits from the environment. Tor-only
-    conversations get the Tor network and its proxy in the environment."""
-    network = sandbox_network(conversation)
+    socket, no credentials; limits from the environment."""
     host: dict[str, Any] = {
         "Init": True,
-        "NetworkMode": network,
+        "NetworkMode": NETWORK,
         "Memory": MEMORY,
         # RAM + swap (memory.swap.max = MemorySwap - Memory).
         "MemorySwap": MEMORY_SWAP,
@@ -205,17 +183,11 @@ def sandbox_config(conversation: str, user: str) -> dict[str, Any]:
         host["BlkioDeviceWriteBps"] = [{"Path": DISK_DEVICE, "Rate": DISK_WRITE_BPS}]
     if RUNTIME:
         host["Runtime"] = RUNTIME
-    proxy_env = []
-    if network != NETWORK:
-        proxy_env = [f"{name}={TOR_PROXY}" for name in
-                     ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "all_proxy")]
-        proxy_env += ["NO_PROXY=localhost,127.0.0.1", "no_proxy=localhost,127.0.0.1"]
     return {
         "Image": IMAGE,
         "Cmd": ["sleep", "infinity"],
         "Hostname": "sandbox",
         "WorkingDir": WORKDIR,
-        "Env": proxy_env,
         "Labels": {
             LABEL: "1",
             "agent-sandbox.conversation": conversation,
@@ -369,12 +341,6 @@ class Sandboxes:
                 await extra.delete(force=True)
         try:
             info = await container.show()
-            if (info.get("HostConfig") or {}).get("NetworkMode") != sandbox_network(conversation):
-                # Made before its network policy changed (e.g. a Tor-only
-                # chat's sandbox on the egress network): never start it.
-                await container.delete(force=True)
-                log.warning("removed %s: not on its conversation's network", container.id[:12])
-                return None, ""
             await self._make_room()
             if not info["State"]["Running"]:
                 await container.start()
