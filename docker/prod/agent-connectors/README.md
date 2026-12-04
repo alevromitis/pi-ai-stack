@@ -113,6 +113,17 @@ empty as in the image. Nothing in this stack changes for it.
   comma-separated list of iCalendar durations, empty for none; all-day
   events: 09:00 on the day, `NEXTCLOUD_ALLDAY_ALARM`), all-day events `TRANSPARENT`,
   and title / location / one-line notes as in those calendars.
+* **Reminders on request** (added 2026-12-04). `event_add` and `event_edit`
+  take `reminders`: offsets before the start such as `2w,1w,1d` or
+  `1h,10m` (`m` = minutes, `0` = at the start), an iCalendar duration
+  (`-P1D`) taken as it is, or `none`. On `event_add` it replaces the house
+  style defaults; on `event_edit` it replaces every reminder the event has,
+  so to add one, list the existing ones too. An all-day event has no time,
+  so its day and week reminders fire at 09:00 (`2w` → `TRIGGER:-P13DT15H`);
+  hours and minutes are refused for it. `events(full=true)` prints a
+  `reminders:` line per event with the local times they fire, and an
+  `event_edit` that sets them answers with the same. Without the
+  parameter nothing changes.
 * **Title-only feeds.** When an item has (almost) no text in the feed,
   `rss_read` fetches its page (`<article>`/`<main>`) and up to two PDFs it
   links, which is where some announcement feeds keep their dates. Links are

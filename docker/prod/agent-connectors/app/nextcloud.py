@@ -82,6 +82,39 @@ def _alarms(name: str, default: str) -> list:
 EVENT_ALARMS = _alarms("NEXTCLOUD_EVENT_ALARM", "-P1D,-PT1H,-PT10M")
 ALLDAY_ALARMS = _alarms("NEXTCLOUD_ALLDAY_ALARM", "PT9H")
 MAX_LISTED = 80
+# reminders= in event_add/event_edit: offsets before the start, "2w,1w,1d"
+# or "1h,10m" (m = minutes); "0" is at the start. An all-day event has no
+# time, so its reminders fire at 09:00 on their day, like ALLDAY_ALARMS.
+# An iCalendar duration ("-P1D") is taken as it is.
+REMINDER = re.compile(r"(\d+)(w|d|h|m)")
+REMINDER_UNITS = {"w": timedelta(weeks=1), "d": timedelta(days=1), "h": timedelta(hours=1), "m": timedelta(minutes=1)}
+ALLDAY_AT = timedelta(hours=9)
+
+
+def _reminders(text: str, all_day: bool) -> list[timedelta]:
+    """Alarm TRIGGER offsets (relative to the start) from what the model wrote."""
+    offsets = set()
+    for part in text.split(","):
+        token = re.sub(r"\s+", "", part).lower()
+        if not token:
+            continue
+        if token.lstrip("+-").startswith("p"):
+            try:
+                offsets.add(vDuration.from_ical(token.upper()))
+            except ValueError:
+                raise ToolError(f"reminders: can't read {part.strip()!r}.") from None
+            continue
+        if token == "0":
+            offsets.add(ALLDAY_AT if all_day else timedelta(0))
+            continue
+        match = REMINDER.fullmatch(token)
+        if not match:
+            raise ToolError(f"reminders: can't read {part.strip()!r}; write e.g. '2w,1w,1d' or '1h,10m'.")
+        before = int(match.group(1)) * REMINDER_UNITS[match.group(2)]
+        if all_day and match.group(2) in "hm":
+            raise ToolError("An all-day event's reminders are in days or weeks; they fire at 09:00.")
+        offsets.add(ALLDAY_AT - before if all_day else -before)
+    return sorted(offsets)
 
 
 def _fold(text: str) -> str:
@@ -468,6 +501,33 @@ def _event_text(event) -> str:
     return " ".join(str(event.get(k, "")) for k in ("SUMMARY", "LOCATION", "DESCRIPTION"))
 
 
+def _set_alarms(event, offsets: list, title: str) -> None:
+    """Replace the event's reminders with DISPLAY alarms at these offsets."""
+    event.subcomponents = [c for c in event.subcomponents if c.name != "VALARM"]
+    for offset in offsets:
+        alarm = Alarm()
+        alarm.add("ACTION", "DISPLAY")
+        alarm.add("DESCRIPTION", title)
+        alarm.add("TRIGGER", offset)
+        event.add_component(alarm)
+
+
+def _reminder_times(event) -> str:
+    """When the event's reminders fire, local time, earliest first."""
+    begin, end = _span(event)
+    times = []
+    for alarm in event.walk("VALARM"):
+        if "TRIGGER" not in alarm:
+            continue
+        trigger = alarm.decoded("TRIGGER")
+        if isinstance(trigger, timedelta):
+            related = str(alarm["TRIGGER"].params.get("RELATED", "START")).upper()
+            times.append(_local_start(end if related == "END" else begin) + trigger)
+        else:  # an absolute date-time
+            times.append(_as_local(trigger))
+    return ", ".join(fmt_when(t) for t in sorted(times)) or "none"
+
+
 def _refuse_if_invited(event, action: str) -> None:
     # Changing or deleting an event with attendees makes Nextcloud email them.
     if "ATTENDEE" in event:
@@ -481,7 +541,8 @@ async def events(
     """List calendar events from start for a number of days, with ids. Dates here and in every tool may be words:
     'today', 'wednesday', 'next tuesday 10:00', '+3d' (the server works out the date). query: only events whose
     title, place or notes contain all these words (days may then be up to 366). details adds notes, cut to 300
-    characters; full gives them whole, line breaks kept (read them before replacing notes with event_edit)."""
+    characters; full gives them whole, line breaks kept (read them before replacing notes with event_edit), and
+    when the reminders fire."""
     first = parse_when(start, "start")
     first = first.date() if isinstance(first, datetime) else first
     words = _query_words(query)
@@ -534,6 +595,8 @@ async def events(
                 lines.extend(f"  {part}" for part in text.splitlines())
             else:
                 lines.append(f"  {one_line(text, 300)}")
+        if full:
+            lines.append(f"  reminders: {_reminder_times(event)}")
     if len(occurrences) > MAX_LISTED:
         lines.append(f"({len(occurrences) - MAX_LISTED} more not shown; ask for fewer days)")
     return "\n".join(lines)
@@ -626,18 +689,24 @@ async def event_add(
     link: str = "",
     repeat: str = "",
     until: str = "",
+    reminders: str = "",
 ) -> str:
     """Create an event. start: a date, datetime or words ('next tuesday 10:00'); a date-only start makes an all-day
     event. end: HH:MM, a datetime, or a last date; default 1 hour.
     calendar: only if the user named one; otherwise it is chosen for you.
     link: the source URL (e.g. the RSS item's); a link already in the calendar or tasks is never added twice.
     repeat: daily, weekdays, weekly, or days like 'mon,wed' to make it a repeating series from start; until: the
-    last date of the series (default: 60 occurrences)."""
+    last date of the series (default: 60 occurrences).
+    reminders: only if asked; times before the start like '2w,1w,1d' or '1h,10m', or 'none' (all-day: at 09:00)."""
     link = _source(link)
     if link and (existing := await _already_added(link)):
         return existing
     begin = parse_when(start, "start")
     finish = _parse_end(end, begin)
+    if not reminders.strip():
+        offsets = EVENT_ALARMS if isinstance(begin, datetime) else ALLDAY_ALARMS
+    else:
+        offsets = [] if _cleared(reminders) else _reminders(reminders, not isinstance(begin, datetime))
     matched = ""
     if not calendar.strip():
         calendar, matched = _route(title, location, notes, link)
@@ -656,12 +725,7 @@ async def event_add(
     rule = _rrule(repeat, until, begin)
     if rule:
         event.add("RRULE", rule)
-    for offset in EVENT_ALARMS if isinstance(begin, datetime) else ALLDAY_ALARMS:
-        alarm = Alarm()
-        alarm.add("ACTION", "DISPLAY")
-        alarm.add("DESCRIPTION", title.strip())
-        alarm.add("TRIGGER", offset)
-        event.add_component(alarm)
+    _set_alarms(event, offsets, title.strip())
     if location.strip():
         event.add("LOCATION", location.strip())
     if notes.strip() or link:
@@ -711,19 +775,21 @@ async def event_edit(
     occurrence: str = "",
     cancel: bool = False,
     all_occurrences: bool = False,
+    reminders: str = "",
 ) -> str:
     """Change an event by id. Give only what changes; 'none' clears location or notes. Moving start keeps the length.
     cancel=true marks it cancelled (it stays visible, struck through). For a repeating event give occurrence (the date
-    of the one to change, e.g. 'monday', '2026-11-09') or all_occurrences=true to change every one (not their time)."""
+    of the one to change, e.g. 'monday', '2026-11-09') or all_occurrences=true to change every one (not their time).
+    reminders replaces all of them: '2w,1w,1d' or '1h,10m' before the start, or 'none' (all-day: at 09:00)."""
     found = await dav.find(id, "VEVENT")
     event = _master(found.ical, "VEVENT")
     if found.collection is not None and not found.collection.writable:
         raise ToolError(f"{found.collection.name} is read-only.")
     _refuse_if_invited(event, "change")
     repeating = "RRULE" in event or "RDATE" in event or len(list(found.ical.walk("VEVENT"))) > 1
-    changes = any(v.strip() for v in (title, start, end, location, notes)) or cancel
+    changes = any(v.strip() for v in (title, start, end, location, notes, reminders)) or cancel
     if not changes:
-        raise ToolError("Nothing to change: give title, start, end, location, notes or cancel.")
+        raise ToolError("Nothing to change: give title, start, end, location, notes, reminders or cancel.")
     if repeating and not occurrence.strip() and not all_occurrences:
         raise ToolError(
             "This event repeats. Give occurrence (the date of the one to change) or all_occurrences=true to change every one."
@@ -780,12 +846,17 @@ async def event_edit(
             _replace(target, field, None if _cleared(value) else value.strip())
     if cancel:
         _replace(target, "STATUS", "CANCELLED")
+    if reminders.strip():
+        all_day = not isinstance(_span(target)[0], datetime)
+        offsets = [] if _cleared(reminders) else _reminders(reminders, all_day)
+        _set_alarms(target, offsets, str(target.get("SUMMARY", "")))
     _touch(target)
     _add_timezones(found.ical, target)
     await dav.put(found.href, found.ical, found.etag)
     begin, finish = _span(target)
     state = ", cancelled" if str(target.get("STATUS", "")).upper() == "CANCELLED" else ""
-    return f"Updated [{short_id(str(event['UID']))}] {target.get('SUMMARY', '')}: {_describe(begin, finish)}{what}{state}."
+    alerts = f"; reminders: {_reminder_times(target)}" if reminders.strip() else ""
+    return f"Updated [{short_id(str(event['UID']))}] {target.get('SUMMARY', '')}: {_describe(begin, finish)}{what}{state}{alerts}."
 
 
 @tool(calendar_server, kind="delete", service="Nextcloud")
