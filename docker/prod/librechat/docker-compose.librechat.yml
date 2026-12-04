@@ -2,7 +2,7 @@ name: librechat
 
 # Topology
 # --------
-#   librechat    web UI + API on ${APP_PORT}:${APP_CONTAINER_PORT}, six networks:
+#   librechat    web UI + API on ${APP_PORT}:${APP_CONTAINER_PORT}, eight networks:
 #                  external  default route, published-port address (see `priority`)
 #                  internal  mongodb + meilisearch, no off-host route
 #                  litert    litert-lm-external (owned by litert-lm stack)
@@ -12,6 +12,9 @@ name: librechat
 #                            stack): FreshRSS and Nextcloud MCP servers
 #                  sandbox   agent-sandbox-internal (owned by agent-sandbox
 #                            stack): the per-chat Debian sandbox gateway
+#                  knowledge knowledge-internal (owned by knowledge stack)
+#                  duckai-cpa duckai-cpa-internal (owned by duckai-cpa
+#                            stack): the Duck.ai gateway, Tor-only egress
 #   mongodb      conversation/user store, `internal` only, --noauth, unreachable off-host
 #   meilisearch  conversation search index, `internal` only
 #   rag_api      file search: chunks and embeds uploads, `internal` + `litert`
@@ -116,6 +119,9 @@ services:
         priority: 1
       # Knowledge stack's internal network, where knowledge-bridge-1 listens.
       knowledge:
+        priority: 1
+      # duckai-cpa-1:8787 (Duck.ai endpoint, IG_DUCK_LUNA_URL).
+      duckai-cpa:
         priority: 1
 #    dns:
 #      - ""
@@ -355,4 +361,9 @@ networks:
   # the bridge's /kms/mcp and /pks/mcp are reached here.
   knowledge:
     name: ${KNOWLEDGE_INTERNAL_NETWORK:-knowledge-internal}
+    external: true
+  # Owned by the duckai-cpa stack (internal: true, docker/prod/duckai-cpa):
+  # the Duck.ai gateway, whose only egress is Tor.
+  duckai-cpa:
+    name: duckai-cpa-internal
     external: true

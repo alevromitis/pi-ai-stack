@@ -273,6 +273,16 @@ mcpServers:
     title: 'Web Search Large'
     description: 'SearXNG search and page reading for Qwen: more results, longer pages.'
     timeout: 60000
+  # Page reading for the Instagram bot's agents only (profile.cjs): fetched
+  # over Tor by instagram-personal's mcp-searxng-ig-1, which has no other way
+  # out. Its search tool has no SearXNG and fails; those agents use Duck.ai's
+  # native web search.
+  searxng-ig:
+    type: streamable-http
+    url: 'http://mcp-searxng-ig-1:8080/mcp'
+    title: 'Web Page Reader over Tor'
+    description: 'Reads web pages over Tor for the Instagram bot.'
+    timeout: 90000
   # Offline translation (Argos models in agent-tools, no network): one
   # translate tool, English <-> 30 languages, others pivot via English.
   # The models work in English; this brings other languages in and out.
@@ -429,6 +439,7 @@ mcpSettings:
     - 'knowledge-bridge-1:8000'
     - 'agent-sandbox-gateway-1:8000'
     - 'instagram-personal-1:3000'
+    - 'mcp-searxng-ig-1:8080'
 
 interface:
   # Any modelSpecs list silently turns these three off unless set here
