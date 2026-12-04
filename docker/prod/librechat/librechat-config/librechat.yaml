@@ -188,6 +188,24 @@ endpoints:
           prompt: 0
           completion: 0
           context: 8192
+    - name: 'Duck.ai Haiku'
+      # The pool replaces the client key with each healthy backend's private key.
+      apiKey: '${DUCKAI_CPA_HAIKU_API_KEY}'
+      baseURL: 'http://duckai-cpa-haiku-pool-1:8787/v1'
+      headers:
+        X-Conversation-Mode: stateless
+      models:
+        fetch: false
+        default:
+          - 'claude-haiku-5-5'
+      titleConvo: false
+      modelDisplayLabel: 'Duck.ai Haiku'
+      tokenConfig:
+        'claude-haiku-5-5':
+          prompt: 0
+          completion: 0
+          context: 8192
+
 # Web search for agents/chat. LibreChat's built-in webSearch can't be used:
 # v0.8.7 (and v0.8.8) refuse to enable it without a scraper (Firecrawl, Serper
 # or Tavily) - external APIs, or a multi-container Firecrawl too heavy for the
