@@ -53,7 +53,23 @@ def env_int(name: str, default: int) -> int:
 
 
 READ_ONLY = env_flag("READ_ONLY")
-ALLOW_DELETE = env_flag("ALLOW_DELETE")
+
+
+def env_delete(name: str) -> bool | frozenset[str]:
+    """ALLOW_DELETE: true (every delete tool), false/empty (none), or a comma
+    list of delete tool names to offer only those, e.g. "event_delete"."""
+    value = os.environ.get(name, "").strip().lower()
+    if value in ("", "0", "false", "no", "off"):
+        return False
+    if value in ("1", "true", "yes", "on"):
+        return True
+    names = frozenset(part.strip() for part in value.split(",") if part.strip())
+    if wrong := sorted(n for n in names if not n.endswith("_delete")):
+        raise SystemExit(f"{name}: not delete tool names: {', '.join(wrong)}")
+    return names
+
+
+ALLOW_DELETE = env_delete("ALLOW_DELETE")
 TZ = ZoneInfo(os.environ.get("TZ") or "UTC")
 
 
@@ -92,7 +108,9 @@ def tool(*servers: MCPServer, kind: str = "read", service: str = "upstream") -> 
     def decorator(fn: Callable) -> Callable:
         if kind != "read" and READ_ONLY:
             return fn
-        if kind == "delete" and not ALLOW_DELETE:
+        if kind == "delete" and not (
+            ALLOW_DELETE is True or (ALLOW_DELETE and fn.__name__ in ALLOW_DELETE)
+        ):
             return fn
 
         @functools.wraps(fn)
