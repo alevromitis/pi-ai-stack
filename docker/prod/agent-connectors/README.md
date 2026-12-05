@@ -25,8 +25,9 @@ pauses every write tool for approval (`endpoints.agents.toolApproval` in
 | `/lookup/mcp` | `mcp-nextcloud-1` | `find`: one search over events (a month back to a year ahead), tasks and notes | CalDAV + Notes API |
 | `/mail/mcp` | `mcp-mail-1` (Compose profile `mail`) | `mail_folders`, `mail_list`, `mail_read`, `mail_draft` — no send, move, delete or flag | IMAP over TLS (`mail.ntua.gr:993`) |
 
-Bracketed tools exist only with `ALLOW_DELETE=true`; `READ_ONLY=true` leaves
-just the listing and reading tools. Both are per container, in
+Bracketed tools exist only with `ALLOW_DELETE=true`, or with
+`ALLOW_DELETE` set to a comma list of the ones to offer (e.g.
+`event_delete`); `READ_ONLY=true` leaves just the listing and reading tools. Both are per container, in
 `.env.mcp-<service>`.
 
 Purpose-built rather than an off-the-shelf Nextcloud MCP server, because
