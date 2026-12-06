@@ -190,8 +190,8 @@ endpoints:
           context: 8192
     - name: 'Duck.ai Haiku'
       # The pool replaces the client key with each healthy backend's private key.
-      apiKey: '${DUCKAI_CPA_HAIKU_API_KEY}'
-      baseURL: 'http://duckai-cpa-haiku-pool-1:8787/v1'
+      apiKey: '${DUCKAI_CPA_SWARM_API_KEY}'
+      baseURL: 'http://duckai-cpa-swarm-pool-1:8787/v1'
       headers:
         X-Conversation-Mode: stateless
       models:

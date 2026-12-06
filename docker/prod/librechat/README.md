@@ -190,13 +190,13 @@ private address needs no `allowedAddresses` exemption.
 for `claude-haiku-5-5`. It uses LibreChat's documented OpenAI-compatible
 custom endpoint fields (`name`, `apiKey`, `baseURL`, and a non-empty fixed
 model list; see the [Custom Endpoints guide](https://www.librechat.ai/docs/quick_start/custom_endpoints)).
-The endpoint points to `http://duckai-cpa-haiku-pool-1:8787/v1` on the
-external, internal-only Docker network `duckai-cpa-haiku-clients`. Bring up
-the Haiku stack first so it creates the relay and this network. The relay
-also joins the private Haiku backend network and forwards to the shared
+The endpoint points to `http://duckai-cpa-swarm-pool-1:8787/v1` on the
+external, internal-only Docker network `duckai-cpa-swarm-clients`. Bring up
+the Swarm stack first so it creates the relay and this network. The relay
+also joins the private Swarm backend network and forwards to the shared
 DuckAI CPA gateway.
 
-Compose adds `../duckai-cpa-haiku/.env.duckai-cpa-haiku-client` to the
+Compose adds `../duckai-cpa-swarm/.env.duckai-cpa-swarm-client` to the
 LibreChat API container so the API key remains in the existing mode-600
 secret file. The same key authenticates existing tailnet clients on port
 8788. The relay checks gateway health and forwards to its compatibility

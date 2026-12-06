@@ -15,8 +15,8 @@ name: librechat
 #                  knowledge knowledge-internal (owned by knowledge stack)
 #                  duckai-cpa duckai-cpa-internal (owned by duckai-cpa
 #                            stack): production Duck.ai gateway, Tor-only egress
-#                  duckai-cpa-haiku duckai-cpa-haiku-internal (owned by the
-#                            Haiku stack): private pooled Haiku endpoint
+#                  duckai-cpa-swarm duckai-cpa-swarm-internal (owned by the
+#                            Swarm stack): private pooled Swarm endpoint
 #   mongodb      conversation/user store, `internal` only, --noauth, unreachable off-host
 #   meilisearch  conversation search index, `internal` only
 #   rag_api      file search: chunks and embeds uploads, `internal` + `litert`
@@ -72,7 +72,7 @@ services:
       # .env is auto-loaded for interpolation in ports:/volumes (env_file doesn't).
       - .env
       - .env.librechat
-      - path: ../duckai-cpa-haiku/.env.duckai-cpa-haiku-client
+      - path: ../duckai-cpa-swarm/.env.duckai-cpa-swarm-client
         required: true
       - path: ../instagram-personal/.env.instagram-luna
         required: true
@@ -127,8 +127,8 @@ services:
       # duckai-cpa-1:8787 (production Duck.ai endpoint, Instagram bot).
       duckai-cpa:
         priority: 1
-      # Pool-only client network; Haiku gateway containers cannot reach LibreChat.
-      duckai-cpa-haiku:
+      # Pool-only client network; Swarm gateway containers cannot reach LibreChat.
+      duckai-cpa-swarm:
         priority: 1
 #    dns:
 #      - ""
@@ -374,6 +374,6 @@ networks:
   duckai-cpa:
     name: duckai-cpa-internal
     external: true
-  duckai-cpa-haiku:
-    name: duckai-cpa-haiku-clients
+  duckai-cpa-swarm:
+    name: duckai-cpa-swarm-clients
     external: true
