@@ -175,9 +175,9 @@ services:
       # ~160 ms per 128-token input on a Pi 5 CPU (model card). Changing the
       # model invalidates every stored vector: re-upload files afterwards.
       # LITERT_MODEL_ID is what rag_api sends as EMBEDDINGS_MODEL.
-      LITERT_HF_REPO: "litert-community/embeddinggemma-2-text-270m-litert-lm"
-      LITERT_MODEL_FILE: "embeddinggemma-2-text-270m.litertlm"
-      LITERT_MODEL_ID: "embeddinggemma2-270m"
+      LITERT_HF_REPO: "${LITERT_EMBED_HF_REPO:-litert-community/embeddinggemma-2-text-270m-litert-lm}"
+      LITERT_MODEL_FILE: "${LITERT_EMBED_MODEL_FILE:-embeddinggemma-2-text-270m.litertlm}"
+      LITERT_MODEL_ID: "${LITERT_EMBED_MODEL_ID:-embeddinggemma2-text}"
       # Unloaded after this long unused, like litert-lm-1's chat model.
       LITERT_IDLE_UNLOAD_S: "${LITERT_EMBED_IDLE_UNLOAD_S:-600}"
       # Not gpu: on the Pi 5's V3D (2026-10-09) a one-line query took 38 s vs

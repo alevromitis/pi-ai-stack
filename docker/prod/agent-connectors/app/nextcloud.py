@@ -780,29 +780,32 @@ async def event_edit(
     """Change an event by id. Give only what changes; 'none' clears location or notes. Moving start keeps the length.
     cancel=true marks it cancelled (it stays visible, struck through). For a repeating event give occurrence (the date
     of the one to change, e.g. 'monday', '2026-11-09') or all_occurrences=true to change every one (not their time).
-    reminders replaces all of them: '2w,1w,1d' or '1h,10m' before the start, or 'none' (all-day: at 09:00)."""
+    reminders replaces all of them: '2w,1w,1d' or '1h,10m' before the start, or 'none' (all-day: at 09:00).
+    With all_occurrences=true, this also replaces reminders on previously edited dates."""
     found = await dav.find(id, "VEVENT")
     event = _master(found.ical, "VEVENT")
     if found.collection is not None and not found.collection.writable:
         raise ToolError(f"{found.collection.name} is read-only.")
     _refuse_if_invited(event, "change")
-    repeating = "RRULE" in event or "RDATE" in event or len(list(found.ical.walk("VEVENT"))) > 1
+    event_components = list(found.ical.walk("VEVENT"))
+    repeating = "RRULE" in event or "RDATE" in event or len(event_components) > 1
+    single_occurrence = bool(occurrence.strip())
     changes = any(v.strip() for v in (title, start, end, location, notes, reminders)) or cancel
     if not changes:
         raise ToolError("Nothing to change: give title, start, end, location, notes, reminders or cancel.")
-    if repeating and not occurrence.strip() and not all_occurrences:
+    if repeating and not single_occurrence and not all_occurrences:
         raise ToolError(
             "This event repeats. Give occurrence (the date of the one to change) or all_occurrences=true to change every one."
         )
     target, what = event, ""
-    if occurrence.strip():
+    if single_occurrence:
         day = parse_when(occurrence, "occurrence")
         day = day.date() if isinstance(day, datetime) else day
         if repeating:
             instance = await _occurrence(found, event, day)
             rid = _recurrence_id(event, instance)
             target = next(
-                (c for c in found.ical.walk("VEVENT") if "RECURRENCE-ID" in c and c.decoded("RECURRENCE-ID") == rid),
+                (c for c in event_components if "RECURRENCE-ID" in c and c.decoded("RECURRENCE-ID") == rid),
                 None,
             )
             if target is None:
@@ -826,7 +829,7 @@ async def event_edit(
     elif repeating:
         what = " (every occurrence)"
     if start or end:
-        if repeating and not occurrence.strip():
+        if repeating and not single_occurrence:
             raise ToolError("Moving every occurrence of a repeating event isn't possible here; give occurrence to move one, or change it in Nextcloud Calendar.")
         old_begin, old_end = _span(target)
         begin = parse_when(start, "start") if start else old_begin
@@ -847,9 +850,23 @@ async def event_edit(
     if cancel:
         _replace(target, "STATUS", "CANCELLED")
     if reminders.strip():
-        all_day = not isinstance(_span(target)[0], datetime)
-        offsets = [] if _cleared(reminders) else _reminders(reminders, all_day)
-        _set_alarms(target, offsets, str(target.get("SUMMARY", "")))
+        overrides = []
+        if repeating and all_occurrences and not single_occurrence:
+            overrides = [
+                component for component in event_components
+                if "RECURRENCE-ID" in component and component.get("UID") == event.get("UID")
+            ]
+            for override in overrides:
+                _refuse_if_invited(override, "change")
+        clear_reminders = _cleared(reminders)
+        for component in (target, *overrides):
+            offsets = []
+            if not clear_reminders:
+                all_day = not isinstance(_span(component)[0], datetime)
+                offsets = _reminders(reminders, all_day)
+            _set_alarms(component, offsets, str(component.get("SUMMARY", "")))
+        for override in overrides:
+            _touch(override)
     _touch(target)
     _add_timezones(found.ical, target)
     await dav.put(found.href, found.ical, found.etag)

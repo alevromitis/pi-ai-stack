@@ -119,7 +119,9 @@ empty as in the image. Nothing in this stack changes for it.
   `1h,10m` (`m` = minutes, `0` = at the start), an iCalendar duration
   (`-P1D`) taken as it is, or `none`. On `event_add` it replaces the house
   style defaults; on `event_edit` it replaces every reminder the event has,
-  so to add one, list the existing ones too. An all-day event has no time,
+  so to add one, list the existing ones too. For a recurring event,
+  `all_occurrences=true` also replaces reminders on previously edited dates.
+  An all-day event has no time,
   so its day and week reminders fire at 09:00 (`2w` → `TRIGGER:-P13DT15H`);
   hours and minutes are refused for it. `events(full=true)` prints a
   `reminders:` line per event with the local times they fire, and an

@@ -290,7 +290,7 @@ services:
       # LITERT_MODEL_ID; the key is a placeholder (no auth, but the client
       # requires one).
       EMBEDDINGS_PROVIDER: openai
-      EMBEDDINGS_MODEL: embeddinggemma2-270m
+      EMBEDDINGS_MODEL: ${RAG_EMBEDDINGS_MODEL:-embeddinggemma2-text}
       RAG_OPENAI_BASEURL: http://litert-lm-2:9379/v1
       RAG_OPENAI_API_KEY: litert-lm
       # Required: when true, langchain sends tiktoken ids instead of text, and
