@@ -10,8 +10,12 @@ $(error $(CURDIR): expected exactly one docker-compose.*.yml, found '$(COMPOSE_F
 endif
 COMPOSE := docker compose -f $(COMPOSE_FILE)
 SECRETS := $(REPO_ROOT)/scripts/secrets.sh
+# Commit the stack is built from; compose files that build images put it in
+# the org.opencontainers.image.revision label (build.labels), so a running
+# image can be traced back to its source.
+export GIT_REVISION := $(shell git -C $(REPO_ROOT) rev-parse HEAD 2>/dev/null)
 
-.PHONY: up down pull config ps logs restart encrypt decrypt
+.PHONY: up down pull build config ps logs restart encrypt decrypt
 
 up:      ## Start or update the stack, detached
 	$(COMPOSE) up -d
@@ -21,6 +25,9 @@ down:    ## Stop and remove the stack's containers
 
 pull:    ## Pull the stack's images
 	$(COMPOSE) pull
+
+build:   ## Build the stack's locally built images (labelled with GIT_REVISION)
+	$(COMPOSE) build
 
 config:  ## Render and validate the resolved Compose config
 	$(COMPOSE) config
