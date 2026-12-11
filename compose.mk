@@ -12,13 +12,16 @@ COMPOSE := docker compose -f $(COMPOSE_FILE)
 SECRETS := $(REPO_ROOT)/scripts/secrets.sh
 # Commit the stack is built from; compose files that build images put it in
 # the org.opencontainers.image.revision label (build.labels), so a running
-# image can be traced back to its source.
-export GIT_REVISION := $(shell git -C $(REPO_ROOT) rev-parse HEAD 2>/dev/null)
+# image can be traced back to its source. "-dirty" marks a build from a
+# working tree with uncommitted changes.
+export GIT_REVISION := $(shell git -C $(REPO_ROOT) describe --always --dirty 2>/dev/null)
+# Optional service subset for up/build, e.g. `make build SERVICES=pool`.
+SERVICES ?=
 
 .PHONY: up down pull build config ps logs restart encrypt decrypt
 
-up:      ## Start or update the stack, detached
-	$(COMPOSE) up -d
+up:      ## Start or update the stack, detached (SERVICES= limits it)
+	$(COMPOSE) up -d $(SERVICES)
 
 down:    ## Stop and remove the stack's containers
 	$(COMPOSE) down
@@ -26,8 +29,8 @@ down:    ## Stop and remove the stack's containers
 pull:    ## Pull the stack's images
 	$(COMPOSE) pull
 
-build:   ## Build the stack's locally built images (labelled with GIT_REVISION)
-	$(COMPOSE) build
+build:   ## Build the stack's locally built images (labelled with GIT_REVISION; SERVICES= limits it)
+	$(COMPOSE) build $(SERVICES)
 
 config:  ## Render and validate the resolved Compose config
 	$(COMPOSE) config
