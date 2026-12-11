@@ -27,7 +27,7 @@ pauses every write tool for approval (`endpoints.agents.toolApproval` in
 
 Bracketed tools exist only with `ALLOW_DELETE=true`, or with
 `ALLOW_DELETE` set to a comma list of the ones to offer (e.g.
-`event_delete`); `READ_ONLY=true` leaves just the listing and reading tools. Both are per container, in
+`event_delete`; a name the server doesn't have stops it at startup); `READ_ONLY=true` leaves just the listing and reading tools. Both are per container, in
 `.env.mcp-<service>`.
 
 Purpose-built rather than an off-the-shelf Nextcloud MCP server, because

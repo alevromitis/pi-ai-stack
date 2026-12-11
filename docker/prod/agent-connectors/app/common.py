@@ -70,6 +70,16 @@ def env_delete(name: str) -> bool | frozenset[str]:
 
 
 ALLOW_DELETE = env_delete("ALLOW_DELETE")
+# Every delete tool this process defines (offered or not), filled by @tool.
+DELETE_TOOLS: set[str] = set()
+
+
+def check_allow_delete() -> None:
+    """Refuse an ALLOW_DELETE list naming a delete tool this process lacks
+    (a typo would otherwise just leave the wanted tool out)."""
+    if isinstance(ALLOW_DELETE, frozenset) and (unknown := sorted(ALLOW_DELETE - DELETE_TOOLS)):
+        offered = ", ".join(sorted(DELETE_TOOLS)) or "none"
+        raise SystemExit(f"ALLOW_DELETE: unknown delete tools: {', '.join(unknown)} (this server has: {offered})")
 TZ = ZoneInfo(os.environ.get("TZ") or "UTC")
 
 
@@ -106,6 +116,8 @@ def tool(*servers: MCPServer, kind: str = "read", service: str = "upstream") -> 
     """
 
     def decorator(fn: Callable) -> Callable:
+        if kind == "delete":
+            DELETE_TOOLS.add(fn.__name__)
         if kind != "read" and READ_ONLY:
             return fn
         if kind == "delete" and not (
@@ -381,6 +393,7 @@ def serve(
     # the SDK quiet); one INFO line per tool call is ours. It logs to stderr,
     # so stdio's stdout carries only the protocol.
     log.setLevel(logging.INFO)
+    check_allow_delete()
     transport = os.environ.get("MCP_TRANSPORT", "http").strip().lower()
     if transport == "stdio":
         # One client spawns this process and gets every endpoint's tools. A
