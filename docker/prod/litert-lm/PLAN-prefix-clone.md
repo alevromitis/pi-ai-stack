@@ -3,7 +3,9 @@
 Status: **both steps deployed 2026-10-12** (step 1: 7f3ffa7, 44fbd57; step 2: e1122d4).
 Live conversations alternate exactly, MTP on or off, and the prefix cache
 now keeps several. Clones are exact and fast, as long as the conversation
-they were cloned from is treated as a frozen snapshot (see Results).
+they were cloned from is treated as a frozen snapshot (see Results). Later
+drafter faults with clones and their unresolved root cause are documented in
+[Follow-up: drafter faults with clones](#follow-up-drafter-faults-with-clones-2026-10-12-evening).
 
 ## Why
 
