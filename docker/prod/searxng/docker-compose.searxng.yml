@@ -6,7 +6,7 @@ services:
 #      context: .
 #      dockerfile: Dockerfile
 #      target: production
-    image: docker.io/valkey/valkey:${VALKEY_TAG:-7-alpine}
+    image: docker.io/valkey/valkey:${VALKEY_TAG:-7-alpine@sha256:0fb712c464b1bc0182228ea27a0b17e72c6ee858ddf2bdfbc198a603f4782698}
     container_name: searxng-valkey-1
     restart: unless-stopped
 #    user: "1000:1000"
@@ -68,7 +68,7 @@ services:
 #      context: .
 #      dockerfile: Dockerfile
 #      target: production
-    image: docker.io/searxng/searxng:${TAG:-latest}
+    image: docker.io/searxng/searxng:${TAG:-latest@sha256:90a1434f9681b174675c183054238a37c55da9dac86bd4b0cec14045093eac4b}
     container_name: searxng-1
     restart: unless-stopped
 #    user: "1000:1000"
